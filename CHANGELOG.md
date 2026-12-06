@@ -1,5 +1,10 @@
 # Changelog for Tezex
 
+## Unreleased
+
+- [rpc]: `forge_and_sign_operation/2` tags a tz4 signature with `ff 03`, as the protocol requires
+- [fee]: count the 2-byte tag of a tz4 signature
+
 ## v6.0.0
 
 - [BREAKING][rpc]: `prepare_operation/4` raises `FunctionClauseError` on an empty transactions list

@@ -14,8 +14,8 @@ defmodule Tezex.Fee do
 
   # size of serialized branch and signature + safe reserve
   @extra_size 32 + 64
-  # a tz4 (BLS) signature is 96 bytes, not 64
-  @bls_extra_size 32 + 96
+  # a tz4 (BLS) signature is 96 bytes, not 64, after a 2-byte tag
+  @bls_extra_size 32 + 2 + 96
   # fee, gas_limit and storage_limit values (+3 bytes)
   @limits_extra_size 3 * 3
 

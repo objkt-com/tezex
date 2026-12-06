@@ -291,12 +291,21 @@ defmodule Tezex.Rpc do
 
       payload_signature =
         signature
-        |> Crypto.decode_signature!()
+        |> forge_signature()
         |> Base.encode16(case: :lower)
 
       signed_payload = forged_operation <> payload_signature
       {:ok, signed_payload}
     end
+  end
+
+  # A BLS signature follows a signature prefix tag (0xff) and its scheme tag; the others are raw.
+  defp forge_signature("BLsig" <> _ = signature) do
+    <<255, 3>> <> Crypto.decode_signature!(signature)
+  end
+
+  defp forge_signature(signature) do
+    Crypto.decode_signature!(signature)
   end
 
   @doc """

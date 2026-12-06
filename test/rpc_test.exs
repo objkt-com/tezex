@@ -21,6 +21,7 @@ defmodule Tezex.RpcTest do
   @shadownet_fa2_entrypoints ~w(balance_of mint set_administrator set_metadata set_pause transfer update_operators)
   @shadownet_implicit "tz1fFtfd49jRi4SmaeWCWMwJbikPSjGf1HKc"
   @tz4_address "tz4NWRt3aFyFU2Ydah917Eehxv6uf97j8tpZ"
+  @tz4_pkey "BLsk1hfuv6V8JJRaLDBJgPTRGLKusTZnTmWGrvSKYzUaMuzvPLmeGG"
   # Valid KT1 checksum over 20 zero bytes, never originated.
   @missing_contract "KT18amZmM5W7qDWVt2pH6uj7sCEd3kbzLrHT"
 
@@ -164,6 +165,31 @@ defmodule Tezex.RpcTest do
     assert {:ok, result} == Rpc.forge_and_sign_operation(operation, @shadownet_1_pkey)
   end
 
+  test "forge_and_sign_operation/2 tags a BLS signature" do
+    operation = %{
+      "branch" => @branch,
+      "contents" => [
+        %{
+          "amount" => "100",
+          "counter" => "1",
+          "destination" => @shadownet_2_address,
+          "fee" => "0",
+          "gas_limit" => "1451",
+          "kind" => "transaction",
+          "source" => @tz4_address,
+          "storage_limit" => "257"
+        }
+      ]
+    }
+
+    {:ok, forged} = ForgeOperation.operation_group(operation)
+    signature = Tezex.Crypto.sign_operation(@tz4_pkey, forged)
+    signature_hex = Base.encode16(Tezex.Crypto.decode_signature!(signature), case: :lower)
+
+    assert {:ok, forged <> "ff03" <> signature_hex} ==
+             Rpc.forge_and_sign_operation(operation, @tz4_pkey)
+  end
+
   test "forge_and_sign_operation/2 propagates a missing-keys error" do
     assert {:error, {:missing_keys, ["branch"]}} =
              Rpc.forge_and_sign_operation(%{"contents" => []}, @shadownet_1_pkey)
@@ -225,10 +251,10 @@ defmodule Tezex.RpcTest do
 
     # The mempool's minimum: 100 mutez, 1 mutez per byte of the operation (branch, contents and
     # signature) and 0.1 mutez per unit of gas limit.
-    test "the fee covers the mempool's minimum for a 64 and a 96-byte signature" do
+    test "the fee covers the mempool's minimum for a 64-byte and a tagged 96-byte signature" do
       [content] = OperationResultFixture.transfer()
 
-      for {source, signature_size} <- [{@shadownet_1_address, 64}, {@tz4_address, 96}] do
+      for {source, signature_size} <- [{@shadownet_1_address, 64}, {@tz4_address, 2 + 96}] do
         operation = %{"branch" => @branch, "contents" => []}
 
         {:ok, %{"contents" => [filled]} = filled_operation} =
