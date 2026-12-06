@@ -156,7 +156,8 @@ defmodule Tezex.MichelineTest do
         {"tz1LKpeN8ZSSFNyTWiBNaE4u4sjaq7J1Vz2z", "Ed25519"},
         {"tz2BC83pvEAag6r2ZV7kPghNAbjFoiqhCvZx", "secp256k1"},
         {"tz3bPFa6mGv8m4Ppn7w5KSDyAbEPwbJNpC9p", "P256"},
-        {"tz4NWRt3aFyFU2Ydah917Eehxv6uf97j8tpZ", "BLS"}
+        {"tz4NWRt3aFyFU2Ydah917Eehxv6uf97j8tpZ", "BLS"},
+        {"tz5gNJ1oD2zGxq9bgHHezToUr8WWA7DBXPFA", "ML-DSA-44"}
       ]
 
       for {address, curve_name} <- test_addresses do

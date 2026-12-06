@@ -41,13 +41,14 @@ defmodule Tezex.Rpc do
           | {:invalid_entrypoint, binary()}
           | :no_transactions
 
-  # KT1, tz1, tz2, tz3, tz4
+  # KT1, tz1, tz2, tz3, tz4, tz5
   @address_prefixes [
     <<2, 90, 121>>,
     <<6, 161, 159>>,
     <<6, 161, 161>>,
     <<6, 161, 164>>,
-    <<6, 161, 166>>
+    <<6, 161, 166>>,
+    <<6, 161, 169>>
   ]
 
   defstruct [:endpoint, chain_id: "main", headers: [], opts: []]
@@ -299,9 +300,14 @@ defmodule Tezex.Rpc do
     end
   end
 
-  # A BLS signature follows a signature prefix tag (0xff) and its scheme tag; the others are raw.
+  # A BLS or ML-DSA-44 signature follows a signature prefix tag (0xff) and its scheme tag; the
+  # others are raw.
   defp forge_signature("BLsig" <> _ = signature) do
     <<255, 3>> <> Crypto.decode_signature!(signature)
+  end
+
+  defp forge_signature("mdsig" <> _ = signature) do
+    <<255, 4>> <> Crypto.decode_signature!(signature)
   end
 
   defp forge_signature(signature) do
@@ -426,7 +432,7 @@ defmodule Tezex.Rpc do
   `%default`.
 
   Returns `{:error, {:invalid_address, address}}` when `address` isn't a
-  KT1, tz1, tz2, tz3 or tz4 address with a valid checksum.
+  KT1, tz1, tz2, tz3, tz4 or tz5 address with a valid checksum.
 
   Successful results are cached, see `Tezex.Rpc.EntrypointCache`.
   """
@@ -453,7 +459,7 @@ defmodule Tezex.Rpc do
   `{:error, {:no_such_entrypoint, name}}`.
 
   Returns `{:error, {:invalid_address, address}}` when `address` isn't a
-  KT1, tz1, tz2, tz3 or tz4 address with a valid checksum, and
+  KT1, tz1, tz2, tz3, tz4 or tz5 address with a valid checksum, and
   `{:error, {:invalid_entrypoint, name}}` when `name` isn't 1 to 31 bytes long
   or is `"."` or `".."`.
 

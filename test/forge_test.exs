@@ -35,8 +35,20 @@ defmodule Tezex.ForgeTest do
                Forge.forge_base58(pubkey, :hex)
     end
 
+    test "address and key_hash tz5" do
+      address = Tezex.Mldsa44Fixture.address()
+
+      {:ok, <<6, 161, 169, hash::binary-size(20)>>} =
+        Tezex.Crypto.Base58Check.decode_check(address)
+
+      assert <<0, 4, hash::binary>> == Forge.forge_address(address)
+      assert <<4, hash::binary>> == Forge.forge_address(address, :bytes, true)
+      assert Forge.unforge_address(Forge.forge_address(address)) == address
+    end
+
     test "unforge_address/1 tells a key hash from an address by its length" do
-      for {tag, prefix} <- [{0, "tz1"}, {1, "tz2"}, {2, "tz3"}, {3, "tz4"}], first <- 0..4 do
+      for {tag, prefix} <- [{0, "tz1"}, {1, "tz2"}, {2, "tz3"}, {3, "tz4"}, {4, "tz5"}],
+          first <- 0..4 do
         hash = <<first, 0::size(19 * 8)>>
         address = Forge.unforge_address(<<tag, hash::binary>>)
 
@@ -44,6 +56,33 @@ defmodule Tezex.ForgeTest do
         assert address == Forge.unforge_address(<<0, tag, hash::binary>>)
         assert <<tag, hash::binary>> == Forge.forge_address(address, :bytes, true)
       end
+    end
+
+    test "public_key tz5" do
+      pubkey = Tezex.Mldsa44Fixture.public_key()
+      {:ok, raw} = Tezex.Crypto.extract_pubkey(pubkey)
+
+      assert <<4, raw::binary>> == Forge.forge_public_key(pubkey)
+      assert Forge.unforge_public_key(Forge.forge_public_key(pubkey)) == pubkey
+      assert raw == Forge.forge_base58(pubkey)
+    end
+
+    test "reveal of a tz5 account forges to the bytes Octez forged" do
+      reveal = %{
+        "kind" => "reveal",
+        "source" => Tezex.Mldsa44Fixture.octez_address(),
+        "fee" => "6000",
+        "counter" => "1",
+        "gas_limit" => "2000",
+        "storage_limit" => "0",
+        "public_key" => Tezex.Mldsa44Fixture.octez_public_key()
+      }
+
+      assert {:ok, Tezex.Mldsa44Fixture.octez_reveal_bytes()} ==
+               ForgeOperation.operation_group(%{
+                 "branch" => "BLockGenesisGenesisGenesisGenesisGenesisCCCCCeZiLHU",
+                 "contents" => [reveal]
+               })
     end
 
     test "forge_base58" do

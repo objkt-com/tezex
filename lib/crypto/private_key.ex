@@ -171,6 +171,43 @@ defmodule Tezex.Crypto.PrivateKey do
   """
   @spec from_encoded_key!(String.t(), String.t() | nil) :: t()
   def from_encoded_key!(encoded_key, passphrase \\ nil) when is_binary(encoded_key) do
+    {curve, secret_key_bytes} = decode_secret!(encoded_key, passphrase)
+
+    # Create private key with appropriate curve
+    curve_struct =
+      case curve do
+        :secp256k1 -> KnownCurves.get_curve_by_name(:secp256k1)
+        :p256 -> KnownCurves.get_curve_by_name(:p256)
+        :ed25519 -> raise "ed25519_not_supported"
+        :bls12_381 -> raise "bls12_381_not_supported"
+        :mldsa44 -> raise "mldsa44_not_supported"
+      end
+
+    %PrivateKey{
+      secret: secret_key_bytes,
+      curve: curve_struct
+    }
+  end
+
+  @doc """
+  Decodes a Tezos encoded secret key to its bytes, decrypting it with `passphrase` when it is
+  encrypted.
+
+  Takes the formats of `from_encoded_key/2`, and:
+  - mdsk... (ML-DSA-44 secret key)
+  - mdesk... (ML-DSA-44 encrypted secret key)
+  """
+  @spec secret_from_encoded_key(String.t(), String.t() | nil) ::
+          {:ok, binary()} | {:error, atom()}
+  def secret_from_encoded_key(encoded_key, passphrase \\ nil) when is_binary(encoded_key) do
+    {_curve, secret_key_bytes} = decode_secret!(encoded_key, passphrase)
+    {:ok, secret_key_bytes}
+  rescue
+    e in RuntimeError -> {:error, String.to_atom(e.message)}
+    _ -> {:error, :invalid_key}
+  end
+
+  defp decode_secret!(encoded_key, passphrase) do
     # Parse key format
     curve_prefix = binary_part(encoded_key, 0, 2)
 
@@ -180,6 +217,7 @@ defmodule Tezex.Crypto.PrivateKey do
         "sp" -> :secp256k1
         "p2" -> :p256
         "BL" -> :bls12_381
+        "md" -> :mldsa44
         _ -> raise "invalid_curve_prefix"
       end
 
@@ -204,16 +242,15 @@ defmodule Tezex.Crypto.PrivateKey do
 
     # Validate key length
     expected_length =
-      if encrypted? do
-        88
-      else
-        case curve do
-          # can be 54 (seed) or 98 (full key)
-          :ed25519 -> 54
-          :secp256k1 -> 54
-          :p256 -> 54
-          :bls12_381 -> 54
-        end
+      case {encrypted?, curve} do
+        {true, :mldsa44} -> 5332
+        {true, _} -> 88
+        # can be 54 (seed) or 98 (full key)
+        {false, :ed25519} -> 54
+        {false, :secp256k1} -> 54
+        {false, :p256} -> 54
+        {false, :bls12_381} -> 54
+        {false, :mldsa44} -> 5298
       end
 
     if byte_size(encoded_key) not in [expected_length, 98] do
@@ -268,19 +305,7 @@ defmodule Tezex.Crypto.PrivateKey do
         decoded_key
       end
 
-    # Create private key with appropriate curve
-    curve_struct =
-      case curve do
-        :secp256k1 -> KnownCurves.get_curve_by_name(:secp256k1)
-        :p256 -> KnownCurves.get_curve_by_name(:p256)
-        :ed25519 -> raise "ed25519_not_supported"
-        :bls12_381 -> raise "bls12_381_not_supported"
-      end
-
-    %PrivateKey{
-      secret: secret_key_bytes,
-      curve: curve_struct
-    }
+    {curve, secret_key_bytes}
   end
 
   # Find encoding information for a given key prefix
@@ -295,7 +320,9 @@ defmodule Tezex.Crypto.PrivateKey do
       %{e_prefix: "p2esk", e_len: 88, d_prefix: <<9, 48, 57, 115, 171>>, d_len: 56},
       %{e_prefix: "edsk", e_len: 98, d_prefix: <<43, 246, 78, 7>>, d_len: 64},
       %{e_prefix: "BLsk", e_len: 54, d_prefix: <<3, 150, 192, 40>>, d_len: 32},
-      %{e_prefix: "BLesk", e_len: 88, d_prefix: <<2, 5, 30, 53, 25>>, d_len: 56}
+      %{e_prefix: "BLesk", e_len: 88, d_prefix: <<2, 5, 30, 53, 25>>, d_len: 56},
+      %{e_prefix: "mdsk", e_len: 5298, d_prefix: <<9, 57, 116, 57>>, d_len: 3872},
+      %{e_prefix: "mdesk", e_len: 5332, d_prefix: <<5, 49, 133, 39, 172>>, d_len: 3896}
     ]
 
     Enum.find(encodings, fn encoding ->

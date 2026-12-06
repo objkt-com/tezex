@@ -16,6 +16,8 @@ defmodule Tezex.Fee do
   @extra_size 32 + 64
   # a tz4 (BLS) signature is 96 bytes, not 64, after a 2-byte tag
   @bls_extra_size 32 + 2 + 96
+  # a tz5 (ML-DSA-44) signature is 2420 bytes, after a 2-byte tag
+  @mldsa44_extra_size 32 + 2 + 2420
   # fee, gas_limit and storage_limit values (+3 bytes)
   @limits_extra_size 3 * 3
 
@@ -29,6 +31,7 @@ defmodule Tezex.Fee do
   """
   @spec extra_size(String.t() | nil) :: pos_integer()
   def extra_size("tz4" <> _), do: @bls_extra_size
+  def extra_size("tz5" <> _), do: @mldsa44_extra_size
   def extra_size(_source), do: @extra_size
 
   @spec calculate_fee(map(), pos_integer(),
@@ -76,6 +79,8 @@ defmodule Tezex.Fee do
           "tz2" <> _ -> 162
           "tz3" <> _ -> 1101
           "tz4" <> _ -> 1681
+          # 100 for the reveal, plus checking the signature of a reveal of up to 1379 bytes
+          "tz5" <> _ -> 212
           source -> raise "Unknown default gas limit for reveal on `#{source}`"
         end
 

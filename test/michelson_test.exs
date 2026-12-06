@@ -13,17 +13,20 @@ defmodule Tezex.MichelsonTest do
   @tz2 <<6, 161, 161>>
   @tz3 <<6, 161, 164>>
   @tz4 <<6, 161, 166>>
+  @tz5 <<6, 161, 169>>
   @kt1 <<2, 90, 121>>
   @sr1 <<6, 124, 117>>
   @edpk <<13, 15, 37, 217>>
   @sppk <<3, 254, 226, 86>>
   @p2pk <<3, 178, 139, 127>>
   @blpk <<6, 149, 135, 204>>
+  @mdpk <<13, 7, 237, 67>>
   @edsig <<9, 245, 205, 134, 18>>
   @spsig <<13, 115, 101, 19, 63>>
   @p2sig <<54, 240, 44, 52>>
   @sig <<4, 130, 43>>
   @blsig <<40, 171, 64, 207>>
+  @mdsig <<1, 156, 45, 210, 3>>
   @net <<87, 82, 0>>
 
   @tz1_a "tz1ZW1ZSN4ruXYc3nCon8EaTXp1t3tKWb9Ew"
@@ -31,6 +34,7 @@ defmodule Tezex.MichelsonTest do
   @tz2_a "tz2BC83pvEAag6r2ZV7kPghNAbjFoiqhCvZx"
   @tz3_a "tz3bPFa6mGv8m4Ppn7w5KSDyAbEPwbJNpC9p"
   @tz4_a "tz4NWRt3aFyFU2Ydah917Eehxv6uf97j8tpZ"
+  @tz5_a "tz5gNJ1oD2zGxq9bgHHezToUr8WWA7DBXPFA"
   @kt1_a "KT1UErZCry4DLRwqwWon5tECgpKRaMfQ5yEP"
   @kt1_b "KT1PWx2mnDueood7fEmfbBDKx1D9BAnnXitn"
 
@@ -234,7 +238,15 @@ defmodule Tezex.MichelsonTest do
 
   describe "address" do
     test "accepts implicit, originated and rollup addresses" do
-      for address <- [@tz1_a, @tz2_a, @tz3_a, @tz4_a, @kt1_a, sr1(:binary.copy(<<0>>, 20))] do
+      for address <- [
+            @tz1_a,
+            @tz2_a,
+            @tz3_a,
+            @tz4_a,
+            @tz5_a,
+            @kt1_a,
+            sr1(:binary.copy(<<0>>, 20))
+          ] do
         assert {:ok, str(address)} == Michelson.encode(ty("address"), address)
       end
     end
@@ -286,8 +298,8 @@ defmodule Tezex.MichelsonTest do
   end
 
   describe "key_hash" do
-    test "accepts tz1, tz2, tz3, tz4" do
-      for kh <- [@tz1_a, @tz2_a, @tz3_a, @tz4_a] do
+    test "accepts tz1, tz2, tz3, tz4, tz5" do
+      for kh <- [@tz1_a, @tz2_a, @tz3_a, @tz4_a, @tz5_a] do
         assert {:ok, str(kh)} == Michelson.encode(ty("key_hash"), kh)
       end
     end
@@ -300,8 +312,8 @@ defmodule Tezex.MichelsonTest do
   end
 
   describe "key" do
-    test "accepts edpk, sppk, p2pk and BLpk" do
-      for key <- [@edpk_a, @sppk_a, @p2pk_a, @blpk_a] do
+    test "accepts edpk, sppk, p2pk, BLpk and mdpk" do
+      for key <- [@edpk_a, @sppk_a, @p2pk_a, @blpk_a, Tezex.Mldsa44Fixture.public_key()] do
         assert {:ok, str(key)} == Michelson.encode(ty("key"), key)
       end
     end
@@ -314,8 +326,10 @@ defmodule Tezex.MichelsonTest do
   end
 
   describe "signature" do
-    test "accepts edsig, spsig1, p2sig, sig and BLsig" do
-      for signature <- [@edsig_a, @spsig_a, @p2sig_a, @sig_a, @blsig_a] do
+    test "accepts edsig, spsig1, p2sig, sig, BLsig and mdsig" do
+      mdsig_a = b58(:binary.copy(<<0>>, 2420), @mdsig)
+
+      for signature <- [@edsig_a, @spsig_a, @p2sig_a, @sig_a, @blsig_a, mdsig_a] do
         assert {:ok, str(signature)} == Michelson.encode(ty("signature"), signature)
       end
     end
@@ -903,6 +917,12 @@ defmodule Tezex.MichelsonTest do
       assert_set_order(ty("key_hash"), Enum.reverse(expected), expected, &str/1)
     end
 
+    test "key_hash and address: tz5 after tz4, then hash bytes" do
+      expected = [b58(h20(0xFF), @tz4), b58(h20(0x00), @tz5), b58(h20(0xFF), @tz5)]
+      assert_set_order(ty("key_hash"), Enum.reverse(expected), expected, &str/1)
+      assert_set_order(ty("address"), Enum.reverse(expected), expected, &str/1)
+    end
+
     test "address: destination kind, then hash, then entrypoint with none meaning \"default\"" do
       expected = address_order()
       assert_set_order(ty("address"), Enum.reverse(expected), expected, &str/1)
@@ -929,6 +949,23 @@ defmodule Tezex.MichelsonTest do
     test "key: ed25519 < secp256k1 < p256 < bls, then bytes; p256 by uncompressed point" do
       {input, expected} = key_order()
       assert_set_order(ty("key"), input, expected, &str/1)
+    end
+
+    test "key: mldsa44 after bls, then bytes" do
+      {_, bl} = bls_key(1)
+      md = for byte <- [0x00, 0xFF], do: b58(:binary.copy(<<byte>>, 1312), @mdpk)
+      expected = [bl | md]
+      assert_set_order(ty("key"), Enum.reverse(expected), expected, &str/1)
+    end
+
+    test "signature: an mdsig compares by its raw bytes too" do
+      expected = [
+        b58(<<0x00>> <> :binary.copy(<<0>>, 2419), @mdsig),
+        b58(<<0x05>> <> :binary.copy(<<0>>, 95), @blsig),
+        b58(<<0x06>> <> :binary.copy(<<0>>, 2419), @mdsig)
+      ]
+
+      assert_set_order(ty("signature"), Enum.reverse(expected), expected, &str/1)
     end
 
     test "signature: raw bytes, whatever the prefix" do

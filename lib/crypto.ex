@@ -24,11 +24,13 @@ defmodule Tezex.Crypto do
   @prefix_sppk <<3, 254, 226, 86>>
   @prefix_p2pk <<3, 178, 139, 127>>
   @prefix_blpk <<6, 149, 135, 204>>
+  @prefix_mdpk <<13, 7, 237, 67>>
   # public key hash
   @prefix_tz1 <<6, 161, 159>>
   @prefix_tz2 <<6, 161, 161>>
   @prefix_tz3 <<6, 161, 164>>
   @prefix_tz4 <<6, 161, 166>>
+  @prefix_tz5 <<6, 161, 169>>
   # originated address
   @prefix_kt1 <<2, 90, 121>>
   # private key
@@ -41,6 +43,7 @@ defmodule Tezex.Crypto do
   @prefix_spsig <<13, 115, 101, 19, 63>>
   @prefix_p2sig <<54, 240, 44, 52>>
   @prefix_blsig <<40, 171, 64, 207>>
+  @prefix_mdsig <<1, 156, 45, 210, 3>>
   @prefix_sig <<4, 130, 43>>
 
   @typedoc """
@@ -102,6 +105,7 @@ defmodule Tezex.Crypto do
       {:ok, <<@prefix_p2pk, 2, x::binary-size(32)>>} -> {:ok, <<2, x::binary>>}
       {:ok, <<@prefix_p2pk, 3, x::binary-size(32)>>} -> {:ok, <<3, x::binary>>}
       {:ok, <<@prefix_blpk, public_key::binary-size(48)>>} -> {:ok, public_key}
+      {:ok, <<@prefix_mdpk, public_key::binary-size(1312)>>} -> {:ok, public_key}
       _ -> {:error, :invalid_pubkey_format}
     end
   end
@@ -166,6 +170,17 @@ defmodule Tezex.Crypto do
     end
   end
 
+  def verify_signature(signature, msg, "md" <> _ = pubkey) do
+    # tz5…
+    with {:ok, message} <- Base.decode16(msg, case: :mixed),
+         {:ok, signature} <- decode_signature(signature),
+         {:ok, public_key} <- extract_pubkey(pubkey) do
+      :crypto.verify(:mldsa44, :none, hash_message(message), signature, public_key)
+    else
+      _ -> false
+    end
+  end
+
   def verify_signature(_, _, _) do
     {:error, :invalid_pubkey_format}
   end
@@ -198,11 +213,13 @@ defmodule Tezex.Crypto do
       :ok
       iex> validate_address("tz4NWRt3aFyFU2Ydah917Eehxv6uf97j8tpZ")
       :ok
+      iex> validate_address("tz5gNJ1oD2zGxq9bgHHezToUr8WWA7DBXPFA")
+      :ok
   """
   @spec validate_address(nonempty_binary()) ::
           :ok | {:error, :invalid_base58 | :invalid_checksum | :invalid_length | :invalid_prefix}
   def validate_address(address) do
-    validate_address(address, [@prefix_tz1, @prefix_tz2, @prefix_tz3, @prefix_tz4])
+    validate_address(address, [@prefix_tz1, @prefix_tz2, @prefix_tz3, @prefix_tz4, @prefix_tz5])
   end
 
   @doc """
@@ -300,6 +317,10 @@ defmodule Tezex.Crypto do
       {:ok, <<@prefix_blpk, public_key::binary-size(48)>> <> _} ->
         derive_address(public_key, @prefix_tz4)
 
+      # tz5 addresses: "mdpk" <> _
+      {:ok, <<@prefix_mdpk, public_key::binary-size(1312)>> <> _} ->
+        derive_address(public_key, @prefix_tz5)
+
       _ ->
         {:error, :invalid_pubkey_format}
     end
@@ -330,6 +351,7 @@ defmodule Tezex.Crypto do
         "tz2" <> _ -> @prefix_sppk
         "tz3" <> _ -> @prefix_p2pk
         "tz4" <> _ -> @prefix_blpk
+        "tz5" <> _ -> @prefix_mdpk
         _ -> :error
       end
 
@@ -343,7 +365,21 @@ defmodule Tezex.Crypto do
     decode_privkey(privkey, passphrase)
   end
 
-  defp decode_privkey(privkey, passphrase \\ nil) do
+  defp decode_privkey(privkey, passphrase \\ nil)
+
+  defp decode_privkey("mdesk" <> _, nil) do
+    throw("missing passphrase")
+  end
+
+  # An ML-DSA-44 secret key is the 2560-byte signing key, then the public key.
+  defp decode_privkey("md" <> _ = privkey, passphrase) do
+    case PrivateKey.secret_from_encoded_key(privkey, passphrase) do
+      {:ok, <<signing_key::binary-size(2560), _::binary-size(1312)>>} -> {privkey, signing_key}
+      {:error, reason} -> raise RuntimeError, "Invalid ML-DSA-44 private key: #{reason}"
+    end
+  end
+
+  defp decode_privkey(privkey, passphrase) do
     # Check if this is an encrypted key
     is_encrypted = binary_part(privkey, 2, 1) == "e"
 
@@ -458,6 +494,12 @@ defmodule Tezex.Crypto do
           {:error, _} ->
             raise RuntimeError, "Invalid BLS private key"
         end
+
+      "md" <> _ ->
+        signature =
+          :crypto.sign(:mldsa44, :none, Blake2.hash2b(watermark <> msg, 32), decoded_key)
+
+        Base58Check.encode(signature, @prefix_mdsig)
     end
   end
 
@@ -505,6 +547,13 @@ defmodule Tezex.Crypto do
 
       _ ->
         {:error, :invalid_signature}
+    end
+  end
+
+  def decode_signature("mdsig" <> _ = sig) do
+    case Base58Check.decode_check(sig) do
+      {:ok, <<@prefix_mdsig, sig::binary-size(2420)>>} -> {:ok, sig}
+      _ -> {:error, :invalid_signature}
     end
   end
 

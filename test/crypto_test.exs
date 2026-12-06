@@ -501,6 +501,86 @@ defmodule Tezex.CryptoTest do
     end
   end
 
+  describe "tz5 (ML-DSA-44)" do
+    alias Tezex.Mldsa44Fixture
+
+    @mdsig_prefix <<1, 156, 45, 210, 3>>
+
+    test "derive_address/1 and check_address/2" do
+      assert {:ok, Mldsa44Fixture.address()} == Crypto.derive_address(Mldsa44Fixture.public_key())
+      assert :ok == Crypto.check_address(Mldsa44Fixture.address(), Mldsa44Fixture.public_key())
+    end
+
+    test "check_signature/4 accepts a signed message and rejects another message" do
+      msg = Micheline.pack("tz5", :string)
+      signature = Crypto.sign_message(Mldsa44Fixture.secret_key(), msg)
+
+      assert :ok ==
+               Crypto.check_signature(
+                 Mldsa44Fixture.address(),
+                 signature,
+                 msg,
+                 Mldsa44Fixture.public_key()
+               )
+
+      assert {:error, :bad_signature} ==
+               Crypto.check_signature(
+                 Mldsa44Fixture.address(),
+                 signature,
+                 Micheline.pack("tz6", :string),
+                 Mldsa44Fixture.public_key()
+               )
+    end
+
+    test "sign_operation/2 signs the bytes after the 0x03 watermark" do
+      bytes = "6940b2318870c4b84862aef187c1bbcd4138170459e85092fe34be5d179f40ac"
+      signature = Crypto.sign_operation(Mldsa44Fixture.secret_key(), bytes)
+
+      assert Crypto.verify_signature(signature, "03" <> bytes, Mldsa44Fixture.public_key())
+      refute Crypto.verify_signature(signature, bytes, Mldsa44Fixture.public_key())
+    end
+
+    test "decode_signature/1 takes 2420 bytes only" do
+      assert {:ok, <<0::size(2420 * 8)>>} ==
+               Crypto.decode_signature(Base58Check.encode(<<0::size(2420 * 8)>>, @mdsig_prefix))
+
+      assert {:error, :invalid_signature} ==
+               Crypto.decode_signature(Base58Check.encode(<<0::size(2419 * 8)>>, @mdsig_prefix))
+    end
+
+    test "verify_signature/3 accepts the signatures made by Octez" do
+      public_key = Mldsa44Fixture.octez_public_key()
+      signature = Mldsa44Fixture.octez_signature()
+      operation_signature = Mldsa44Fixture.octez_operation_signature()
+
+      assert Crypto.verify_signature(signature, "0123456789", public_key)
+      assert Crypto.verify_signature(operation_signature, "030123456789", public_key)
+
+      refute Crypto.verify_signature(operation_signature, "0123456789", public_key)
+      refute Crypto.verify_signature(signature, "0123456789", Mldsa44Fixture.public_key())
+    end
+
+    test "signs with an mdesk key encrypted by Octez" do
+      mdesk = Mldsa44Fixture.octez_encrypted_secret_key()
+      msg = Micheline.pack("tz5", :string)
+
+      signature = Crypto.sign_message({mdesk, Mldsa44Fixture.octez_passphrase()}, msg)
+
+      assert Crypto.verify_signature(signature, msg, Mldsa44Fixture.octez_public_key())
+    end
+
+    test "an mdesk key needs its passphrase" do
+      mdesk = Mldsa44Fixture.octez_encrypted_secret_key()
+      msg = Micheline.pack("tz5", :string)
+
+      assert "missing passphrase" == catch_throw(Crypto.sign_message(mdesk, msg))
+
+      assert_raise RuntimeError, "Invalid ML-DSA-44 private key: decryption_failed", fn ->
+        Crypto.sign_message({mdesk, "wrong"}, msg)
+      end
+    end
+  end
+
   defp sign_and_verify(encoded_private_key, pubkey) do
     msg = "aaøfË"
     msg = Micheline.pack(msg, :string)
