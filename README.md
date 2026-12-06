@@ -70,8 +70,8 @@ Elixir 1.20 or above, on OTP 29 or above built with OpenSSL 3.5 or above: tz5 ke
 signatures use ML-DSA-44 from `:crypto`. For instance
 
 ```
-elixir 1.20.1-otp-29
-erlang 29.0.1
+elixir 1.20.5-otp-29
+erlang 29.1.3
 ```
 
 ## Test
