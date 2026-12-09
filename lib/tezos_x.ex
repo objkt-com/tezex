@@ -2,10 +2,11 @@ defmodule Tezex.TezosX do
   @moduledoc """
   Address aliases between the Michelson and EVM runtimes of Tezos X.
 
-  An account of one runtime has an alias in the other, derived from its address. These
-  functions derive the alias of a native address. Deriving the alias of an alias doesn't return
-  the original address.
+  An account of one runtime has an alias in the other, derived from its address.
+  `evm_alias/1` and `tezos_alias/1` derive the alias of a native address. Deriving the alias of
+  an alias doesn't return the original address: `origin_of/2` looks it up on chain.
   """
+  alias Tezex.Crypto
   alias Tezex.Crypto.Base58Check
   alias Tezex.Crypto.Keccak
 
@@ -102,6 +103,133 @@ defmodule Tezex.TezosX do
 
   def tezos_alias(_address) do
     {:error, :invalid_address}
+  end
+
+  # Runtime gateway precompile of the EVM runtime
+  @gateway "0xff00000000000000000000000000000000000007"
+  # keccak256("originOf(string,uint8)")[0..4]
+  @origin_of_selector <<0xE3D35459::32>>
+  @runtime_tezos 0
+  @runtime_evm 1
+
+  @doc """
+  Tells whether `address` is an alias, and if so of which account, by asking the EVM node at
+  `evm_rpc_url`.
+
+  An account of one runtime has an alias in the other runtime, a separate address that stands
+  for it there: the Tezos account `tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx` has the EVM alias
+  `0xccef676171871a48bbd6e2be75bbcc09d38830c5`. Nothing in an address says whether it is an
+  account or an alias; the chain records which.
+
+  `address` is a Tezos (tz1 to tz5, KT1) or an EVM (0x) address. Returns:
+  - `{:ok, {:alias, native_address}}`: `address` is the alias of `native_address`, an account of
+    the other runtime
+  - `{:ok, :native}`: `address` is an account of its own runtime
+  - `{:ok, :unknown}`: the chain has no record of `address`
+
+  An alias recorded before the Etherlink 8 kernel keeps its address, which `evm_alias/1` doesn't
+  derive anymore: only this lookup finds its native address.
+
+  ## Examples
+      iex> origin_of("http://127.0.0.1:1", "0x1234")
+      {:error, :invalid_address}
+      iex> origin_of("127.0.0.1:1", "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx")
+      {:error, :invalid_url}
+  """
+  @spec origin_of(String.t(), String.t()) ::
+          {:ok, :native | :unknown | {:alias, String.t()}}
+          | {:error,
+             :invalid_address
+             | :invalid_url
+             | Tezex.Rpc.transport_error()
+             | {:rpc_error, map()}
+             | {:unexpected_response, term()}}
+  def origin_of(evm_rpc_url, address) do
+    with {:ok, runtime} <- runtime(address),
+         :ok <- check_url(evm_rpc_url),
+         data = @origin_of_selector <> <<64::256, runtime::256>> <> abi_string(address),
+         {:ok, result} <- eth_call(evm_rpc_url, @gateway, data) do
+      decode_origin(result)
+    end
+  end
+
+  defp runtime("0x" <> _ = address) do
+    case tezos_alias(address) do
+      {:ok, _} -> {:ok, @runtime_evm}
+      error -> error
+    end
+  end
+
+  defp runtime(address) do
+    with {:error, _} <- Crypto.validate_address(address),
+         {:error, _} <- Crypto.validate_originated_address(address) do
+      {:error, :invalid_address}
+    else
+      :ok -> {:ok, @runtime_tezos}
+    end
+  end
+
+  # Finch raises on any other scheme
+  defp check_url(url) do
+    case URI.parse(url) do
+      %URI{scheme: "http"} -> :ok
+      %URI{scheme: "https"} -> :ok
+      _ -> {:error, :invalid_url}
+    end
+  end
+
+  # A dynamic ABI value: its length, then its bytes padded to a multiple of 32
+  defp abi_string(string) do
+    padding = rem(32 - rem(byte_size(string), 32), 32)
+    <<byte_size(string)::256, string::binary, 0::size(padding * 8)>>
+  end
+
+  # (uint8 kind, uint8 homeRuntime, string nativeAddress), kind 0 unknown, 1 native, 2 alias
+  defp decode_origin(<<0::256, _::binary>>) do
+    {:ok, :unknown}
+  end
+
+  defp decode_origin(<<1::256, _::binary>>) do
+    {:ok, :native}
+  end
+
+  defp decode_origin(<<2::256, _home::256, offset::256, _::binary>> = result) do
+    case result do
+      <<_::binary-size(^offset), size::256, native::binary-size(size), _::binary>> ->
+        {:ok, {:alias, native}}
+
+      _ ->
+        {:error, {:unexpected_response, result}}
+    end
+  end
+
+  defp decode_origin(result) do
+    {:error, {:unexpected_response, result}}
+  end
+
+  defp eth_call(url, to, data) do
+    params = [%{to: to, data: "0x" <> Base.encode16(data, case: :lower)}, "latest"]
+    body = Jason.encode!(%{jsonrpc: "2.0", id: 1, method: "eth_call", params: params})
+
+    Finch.build(:post, url, [{"content-type", "application/json"}], body)
+    |> Finch.request(Tezex.Finch)
+    |> case do
+      {:ok, %Finch.Response{status: 200, body: body}} -> decode_eth_call(body)
+      {:ok, resp} -> {:error, {:http_status, resp}}
+      {:error, e} -> {:error, {:transport, e}}
+    end
+  end
+
+  defp decode_eth_call(body) do
+    with {:ok, json} <- Jason.decode(body),
+         %{"result" => "0x" <> hex} <- json,
+         {:ok, result} <- Base.decode16(hex, case: :mixed) do
+      {:ok, result}
+    else
+      {:error, %Jason.DecodeError{} = e} -> {:error, {:decode, e}}
+      %{"error" => error} -> {:error, {:rpc_error, error}}
+      _ -> {:error, {:unexpected_response, body}}
+    end
   end
 
   defp rescue_alias(implementation, pkh) do

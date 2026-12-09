@@ -12,6 +12,7 @@
 - [rpc]: `forge_and_sign_operation/2` tags a tz5 signature with `ff 04`
 - [fee]: count a tagged 2420-byte signature for a tz5 source, and a 212 default gas limit for its reveal
 - [tezos_x]: add `Tezex.TezosX.evm_alias/1` and `tezos_alias/1`, the alias of an address in the other Tezos X runtime
+- [tezos_x]: add `Tezex.TezosX.origin_of/2`, which looks up the native address of an alias through an EVM node
 - [crypto]: add `Tezex.Crypto.Keccak.hash256/1`
 
 ## v6.0.0

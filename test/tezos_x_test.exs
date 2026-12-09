@@ -40,4 +40,30 @@ defmodule Tezex.TezosXTest do
       assert TezosX.evm_alias(address) == {:ok, evm_alias}
     end
   end
+
+  test "origin_of/2 returns a transport error when the node is unreachable" do
+    # Nothing listens on port 1
+    assert {:error, {:transport, _}} =
+             TezosX.origin_of("http://127.0.0.1:1", "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx")
+  end
+
+  describe "origin_of/2" do
+    @describetag :tezos
+
+    @evm_rpc "https://node.shadownet.etherlink.com"
+
+    test "finds the native address of an alias" do
+      assert TezosX.origin_of(@evm_rpc, "0xccef676171871a48bbd6e2be75bbcc09d38830c5") ==
+               {:ok, {:alias, "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx"}}
+    end
+
+    test "classifies a native account" do
+      assert TezosX.origin_of(@evm_rpc, "tz1KqTpEZ7Yob7QbPE4Hy4Wo8fHG8LhKxZSx") == {:ok, :native}
+    end
+
+    test "returns :unknown for an address without record" do
+      assert TezosX.origin_of(@evm_rpc, "0x0bca4edcd3b580168c9948d6b117d97ca00ce896") ==
+               {:ok, :unknown}
+    end
+  end
 end
