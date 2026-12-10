@@ -66,18 +66,12 @@ end
 
 ## Requirements
 
-OTP24 or above, it needs an elixir version that uses OTP 24 or above, for instance
+Elixir 1.20 or above, on OTP 29 or above built with OpenSSL 3.5 or above: tz5 keys and
+signatures use ML-DSA-44 from `:crypto`. For instance
 
 ```
-elixir 1.14.3-otp-25
-erlang 25.2.3
-```
-
-or
-
-```
-elixir 1.13.3-otp-24
-erlang 24.3.4
+elixir 1.20.5-otp-29
+erlang 29.1.3
 ```
 
 ## Test

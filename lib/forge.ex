@@ -48,6 +48,8 @@ defmodule Tezex.Forge do
     %{e_prefix: "tz3", e_len: 36, d_prefix: <<6, 161, 164>>, d_len: 20},
     # BLS-MinPk
     %{e_prefix: "tz4", e_len: 36, d_prefix: <<6, 161, 166>>, d_len: 20},
+    # ML-DSA-44 pkh
+    %{e_prefix: "tz5", e_len: 36, d_prefix: <<6, 161, 169>>, d_len: 20},
     # originated address
     %{e_prefix: "KT1", e_len: 36, d_prefix: <<2, 90, 121>>, d_len: 20},
     # tx_rollup_l2_address
@@ -82,6 +84,8 @@ defmodule Tezex.Forge do
     %{e_prefix: "p2pk", e_len: 55, d_prefix: <<3, 178, 139, 127>>, d_len: 33},
     # BLS-MinPk pubkey
     %{e_prefix: "BLpk", e_len: 76, d_prefix: <<6, 149, 135, 204>>, d_len: 48},
+    # ML-DSA-44 pubkey
+    %{e_prefix: "mdpk", e_len: 1802, d_prefix: <<13, 7, 237, 67>>, d_len: 1312},
     # secp256k1 scalar
     %{e_prefix: "SSp", e_len: 53, d_prefix: <<38, 248, 136>>, d_len: 33},
     # secp256k1 element
@@ -96,6 +100,8 @@ defmodule Tezex.Forge do
     %{e_prefix: "p2sig", e_len: 98, d_prefix: <<54, 240, 44, 52>>, d_len: 64},
     # BLS-MinPk sig
     %{e_prefix: "BLsig", e_len: 142, d_prefix: <<40, 171, 64, 207>>, d_len: 96},
+    # ML-DSA-44 sig
+    %{e_prefix: "mdsig", e_len: 3316, d_prefix: <<1, 156, 45, 210, 3>>, d_len: 2420},
     # generic sig
     %{e_prefix: "sig", e_len: 96, d_prefix: <<4, 130, 43>>, d_len: 64},
     # chain id
@@ -296,6 +302,7 @@ defmodule Tezex.Forge do
       "tz2" -> <<0, 1, address::binary>>
       "tz3" -> <<0, 2, address::binary>>
       "tz4" -> <<0, 3, address::binary>>
+      "tz5" -> <<0, 4, address::binary>>
       "KT1" -> <<1, address::binary, 0>>
       "txr1" -> <<2, address::binary, 0>>
       "sr1" -> <<3, address::binary, 0>>
@@ -314,41 +321,27 @@ defmodule Tezex.Forge do
   @spec unforge_address(binary(), io_encoding()) :: nonempty_binary()
   @spec unforge_address(binary()) :: nonempty_binary()
   def unforge_address(data, input_encoding \\ :bytes) do
-    data = decode_input(data, input_encoding)
-
-    tz_prefixes = %{
-      <<0, 0>> => "tz1",
-      <<0, 1>> => "tz2",
-      <<0, 2>> => "tz3",
-      <<0, 3>> => "tz4"
-    }
-
-    tz_prefix =
-      Enum.find_value(tz_prefixes, fn {bin_prefix, tz_prefix} ->
-        if String.starts_with?(data, bin_prefix) do
-          tz_prefix
-        end
-      end)
-
-    {data, prefix} =
-      cond do
-        is_binary(tz_prefix) ->
-          {binary_slice(data, 2..-1//1), tz_prefix}
-
-        String.starts_with?(data, <<1>>) and String.ends_with?(data, <<0>>) ->
-          {binary_slice(data, 1..-2//1), "KT1"}
-
-        String.starts_with?(data, <<2>>) and String.ends_with?(data, <<0>>) ->
-          {binary_slice(data, 1..-2//1), "txr1"}
-
-        String.starts_with?(data, <<3>>) and String.ends_with?(data, <<0>>) ->
-          {binary_slice(data, 1..-2//1), "sr1"}
-
-        true ->
-          {binary_slice(data, 1..-1//1), tz_prefixes[<<0, :binary.at(data, 0)>>]}
+    # 22 bytes are an address, 21 bytes a key hash. Only the length tells them apart:
+    # <<0, 1, _::binary-size(19)>> is a tz1 key hash whose hash starts with 1, not a tz2 address.
+    {hash, prefix} =
+      case decode_input(data, input_encoding) do
+        <<0, 0, hash::binary-size(20)>> -> {hash, "tz1"}
+        <<0, 1, hash::binary-size(20)>> -> {hash, "tz2"}
+        <<0, 2, hash::binary-size(20)>> -> {hash, "tz3"}
+        <<0, 3, hash::binary-size(20)>> -> {hash, "tz4"}
+        <<0, 4, hash::binary-size(20)>> -> {hash, "tz5"}
+        <<1, hash::binary-size(20), 0>> -> {hash, "KT1"}
+        <<2, hash::binary-size(20), 0>> -> {hash, "txr1"}
+        <<3, hash::binary-size(20), 0>> -> {hash, "sr1"}
+        <<0, hash::binary-size(20)>> -> {hash, "tz1"}
+        <<1, hash::binary-size(20)>> -> {hash, "tz2"}
+        <<2, hash::binary-size(20)>> -> {hash, "tz3"}
+        <<3, hash::binary-size(20)>> -> {hash, "tz4"}
+        <<4, hash::binary-size(20)>> -> {hash, "tz5"}
+        _ -> raise "Invalid encoding, prefix or length mismatch."
       end
 
-    encode_with_prefix(data, prefix)
+    encode_with_prefix(hash, prefix)
   end
 
   @spec forge_contract(binary(), io_encoding()) :: binary()
@@ -400,6 +393,7 @@ defmodule Tezex.Forge do
       "sppk" -> <<1>> <> res
       "p2pk" -> <<2>> <> res
       "BLpk" -> <<3>> <> res
+      "mdpk" -> <<4>> <> res
       _ -> raise "Unrecognized key type: #{prefix}"
     end
     |> encode_output(output_encoding)
@@ -415,7 +409,8 @@ defmodule Tezex.Forge do
         <<0>> => <<13, 15, 37, 217>>,
         <<1>> => <<3, 254, 226, 86>>,
         <<2>> => <<3, 178, 139, 127>>,
-        <<3>> => <<6, 149, 135, 204>>
+        <<3>> => <<6, 149, 135, 204>>,
+        <<4>> => <<13, 7, 237, 67>>
       }
 
     prefix = key_prefix[binary_part(data, 0, 1)]

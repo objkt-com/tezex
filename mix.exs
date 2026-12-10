@@ -9,7 +9,7 @@ defmodule Tezex.MixProject do
     [
       app: :tezex,
       version: @version,
-      elixir: "~> 1.13",
+      elixir: "~> 1.20",
       elixirc_paths: elixirc_paths(Mix.env()),
       description: description(),
       package: package(),

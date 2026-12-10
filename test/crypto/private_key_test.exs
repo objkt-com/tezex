@@ -29,5 +29,28 @@ defmodule Tezex.Crypto.PrivateKeyTest do
 
       assert {:error, :invalid_checksum} = PrivateKey.from_encoded_key(corrupted)
     end
+
+    test "an ML-DSA-44 key is no %PrivateKey{}" do
+      mdsk = Tezex.Mldsa44Fixture.secret_key()
+
+      assert {:error, :mldsa44_not_supported} = PrivateKey.from_encoded_key(mdsk)
+    end
+  end
+
+  describe "secret_from_encoded_key/2" do
+    test "decodes an mdsk key to its 3872 bytes" do
+      assert {:ok, <<_::binary-size(3872)>>} =
+               PrivateKey.secret_from_encoded_key(Tezex.Mldsa44Fixture.secret_key())
+    end
+
+    test "decrypts an mdesk key, and needs its passphrase" do
+      mdesk = Tezex.Mldsa44Fixture.octez_encrypted_secret_key()
+      passphrase = Tezex.Mldsa44Fixture.octez_passphrase()
+
+      assert {:ok, <<_::binary-size(3872)>>} =
+               PrivateKey.secret_from_encoded_key(mdesk, passphrase)
+
+      assert {:error, :passphrase_required} = PrivateKey.secret_from_encoded_key(mdesk)
+    end
   end
 end

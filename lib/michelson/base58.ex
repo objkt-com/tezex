@@ -22,7 +22,7 @@ defmodule Tezex.Michelson.Base58 do
   An address is compared by destination, then by entrypoint name, where no
   entrypoint means `"default"` (script_comparable.ml, `compare_address`).
   Destinations are tagged like their binary encoding (destination_repr.ml), so
-  their byte order is the protocol's: implicit (tz1 < tz2 < tz3 < tz4) < KT1 <
+  their byte order is the protocol's: implicit (tz1 < tz2 < tz3 < tz4 < tz5) < KT1 <
   sr1 < epx1.
   """
   @spec address(String.t()) :: {:ok, {binary(), String.t()}} | :error
@@ -42,11 +42,11 @@ defmodule Tezex.Michelson.Base58 do
   end
 
   @doc """
-  A key is compared by curve (ed25519 < secp256k1 < p256 < bls), then by key
+  A key is compared by curve (ed25519 < secp256k1 < p256 < bls < mldsa44), then by key
   bytes (signature_v1.ml). The bytes here are the encoded ones; p256 keys need
   decompressing before they're compared, see `Tezex.Michelson.Comparable`.
   """
-  @spec key(String.t()) :: {:ok, {0..3, binary()}} | :error
+  @spec key(String.t()) :: {:ok, {0..4, binary()}} | :error
   def key(value) do
     with {:ok, curve} <- curve(value),
          {:ok, key} <- Crypto.extract_pubkey(value) do
@@ -110,6 +110,7 @@ defmodule Tezex.Michelson.Base58 do
   defp implicit(<<6, 161, 161, hash::binary-size(20)>>), do: {:ok, <<1, hash::binary>>}
   defp implicit(<<6, 161, 164, hash::binary-size(20)>>), do: {:ok, <<2, hash::binary>>}
   defp implicit(<<6, 161, 166, hash::binary-size(20)>>), do: {:ok, <<3, hash::binary>>}
+  defp implicit(<<6, 161, 169, hash::binary-size(20)>>), do: {:ok, <<4, hash::binary>>}
   defp implicit(_payload), do: :error
 
   # The curve tag of a public key, from its prefix. `Crypto.extract_pubkey/1`
@@ -118,5 +119,6 @@ defmodule Tezex.Michelson.Base58 do
   defp curve("sppk" <> _), do: {:ok, 1}
   defp curve("p2pk" <> _), do: {:ok, 2}
   defp curve("BLpk" <> _), do: {:ok, 3}
+  defp curve("mdpk" <> _), do: {:ok, 4}
   defp curve(_value), do: :error
 end

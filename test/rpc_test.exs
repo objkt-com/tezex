@@ -2,6 +2,7 @@ defmodule Tezex.RpcTest do
   use ExUnit.Case, async: true
 
   alias Tezex.ForgeOperation
+  alias Tezex.Mldsa44Fixture
   alias Tezex.OperationResultFixture
   alias Tezex.Rpc
   alias Tezex.Rpc.EntrypointCache
@@ -21,6 +22,7 @@ defmodule Tezex.RpcTest do
   @shadownet_fa2_entrypoints ~w(balance_of mint set_administrator set_metadata set_pause transfer update_operators)
   @shadownet_implicit "tz1fFtfd49jRi4SmaeWCWMwJbikPSjGf1HKc"
   @tz4_address "tz4NWRt3aFyFU2Ydah917Eehxv6uf97j8tpZ"
+  @tz4_pkey "BLsk1hfuv6V8JJRaLDBJgPTRGLKusTZnTmWGrvSKYzUaMuzvPLmeGG"
   # Valid KT1 checksum over 20 zero bytes, never originated.
   @missing_contract "KT18amZmM5W7qDWVt2pH6uj7sCEd3kbzLrHT"
 
@@ -71,6 +73,13 @@ defmodule Tezex.RpcTest do
                }
              ]
            } == Rpc.prepare_operation(contents, @shadownet_1_address, 1123, @branch)
+  end
+
+  test "prepare_operation/4 picks the reveal gas limit of a tz5 address" do
+    contents = [%{"kind" => "reveal", "public_key" => Mldsa44Fixture.public_key()}]
+
+    assert %{"contents" => [%{"gas_limit" => "212"}]} =
+             Rpc.prepare_operation(contents, Mldsa44Fixture.address(), 1123, @branch)
   end
 
   test "prepare_operation/4 sets the default fee of a contract call from the hard gas limit" do
@@ -164,6 +173,60 @@ defmodule Tezex.RpcTest do
     assert {:ok, result} == Rpc.forge_and_sign_operation(operation, @shadownet_1_pkey)
   end
 
+  test "forge_and_sign_operation/2 tags a BLS signature" do
+    operation = %{
+      "branch" => @branch,
+      "contents" => [
+        %{
+          "amount" => "100",
+          "counter" => "1",
+          "destination" => @shadownet_2_address,
+          "fee" => "0",
+          "gas_limit" => "1451",
+          "kind" => "transaction",
+          "source" => @tz4_address,
+          "storage_limit" => "257"
+        }
+      ]
+    }
+
+    {:ok, forged} = ForgeOperation.operation_group(operation)
+    signature = Tezex.Crypto.sign_operation(@tz4_pkey, forged)
+    signature_hex = Base.encode16(Tezex.Crypto.decode_signature!(signature), case: :lower)
+
+    assert {:ok, forged <> "ff03" <> signature_hex} ==
+             Rpc.forge_and_sign_operation(operation, @tz4_pkey)
+  end
+
+  test "forge_and_sign_operation/2 tags an ML-DSA-44 signature" do
+    operation = %{
+      "branch" => @branch,
+      "contents" => [
+        %{
+          "amount" => "100",
+          "counter" => "1",
+          "destination" => @shadownet_2_address,
+          "fee" => "0",
+          "gas_limit" => "1451",
+          "kind" => "transaction",
+          "source" => Mldsa44Fixture.address(),
+          "storage_limit" => "257"
+        }
+      ]
+    }
+
+    {:ok, forged} = ForgeOperation.operation_group(operation)
+    {:ok, payload} = Rpc.forge_and_sign_operation(operation, Mldsa44Fixture.secret_key())
+    forged_bytes = :binary.decode_hex(forged)
+    size = byte_size(forged_bytes)
+
+    assert <<^forged_bytes::binary-size(^size), 255, 4, signature::binary-size(2420)>> =
+             :binary.decode_hex(payload)
+
+    signature = Tezex.Crypto.Base58Check.encode(signature, <<1, 156, 45, 210, 3>>)
+    assert Tezex.Crypto.verify_signature(signature, "03" <> forged, Mldsa44Fixture.public_key())
+  end
+
   test "forge_and_sign_operation/2 propagates a missing-keys error" do
     assert {:error, {:missing_keys, ["branch"]}} =
              Rpc.forge_and_sign_operation(%{"contents" => []}, @shadownet_1_pkey)
@@ -225,10 +288,14 @@ defmodule Tezex.RpcTest do
 
     # The mempool's minimum: 100 mutez, 1 mutez per byte of the operation (branch, contents and
     # signature) and 0.1 mutez per unit of gas limit.
-    test "the fee covers the mempool's minimum for a 64 and a 96-byte signature" do
+    test "the fee covers the mempool's minimum for a 64-byte and tagged 96 and 2420-byte signatures" do
       [content] = OperationResultFixture.transfer()
 
-      for {source, signature_size} <- [{@shadownet_1_address, 64}, {@tz4_address, 96}] do
+      for {source, signature_size} <- [
+            {@shadownet_1_address, 64},
+            {@tz4_address, 2 + 96},
+            {Mldsa44Fixture.address(), 2 + 2420}
+          ] do
         operation = %{"branch" => @branch, "contents" => []}
 
         {:ok, %{"contents" => [filled]} = filled_operation} =
