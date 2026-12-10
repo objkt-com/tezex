@@ -35,6 +35,17 @@ defmodule Tezex.ForgeTest do
                Forge.forge_base58(pubkey, :hex)
     end
 
+    test "unforge_address/1 tells a key hash from an address by its length" do
+      for {tag, prefix} <- [{0, "tz1"}, {1, "tz2"}, {2, "tz3"}, {3, "tz4"}], first <- 0..4 do
+        hash = <<first, 0::size(19 * 8)>>
+        address = Forge.unforge_address(<<tag, hash::binary>>)
+
+        assert String.starts_with?(address, prefix)
+        assert address == Forge.unforge_address(<<0, tag, hash::binary>>)
+        assert <<tag, hash::binary>> == Forge.forge_address(address, :bytes, true)
+      end
+    end
+
     test "forge_base58" do
       v = "BKpLvH3E3bUa5Z2nb3RkH2p6EKLfymvxUAEgtRJnu4m9UX1TWUb"
 

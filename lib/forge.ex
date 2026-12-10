@@ -314,41 +314,25 @@ defmodule Tezex.Forge do
   @spec unforge_address(binary(), io_encoding()) :: nonempty_binary()
   @spec unforge_address(binary()) :: nonempty_binary()
   def unforge_address(data, input_encoding \\ :bytes) do
-    data = decode_input(data, input_encoding)
-
-    tz_prefixes = %{
-      <<0, 0>> => "tz1",
-      <<0, 1>> => "tz2",
-      <<0, 2>> => "tz3",
-      <<0, 3>> => "tz4"
-    }
-
-    tz_prefix =
-      Enum.find_value(tz_prefixes, fn {bin_prefix, tz_prefix} ->
-        if String.starts_with?(data, bin_prefix) do
-          tz_prefix
-        end
-      end)
-
-    {data, prefix} =
-      cond do
-        is_binary(tz_prefix) ->
-          {binary_slice(data, 2..-1//1), tz_prefix}
-
-        String.starts_with?(data, <<1>>) and String.ends_with?(data, <<0>>) ->
-          {binary_slice(data, 1..-2//1), "KT1"}
-
-        String.starts_with?(data, <<2>>) and String.ends_with?(data, <<0>>) ->
-          {binary_slice(data, 1..-2//1), "txr1"}
-
-        String.starts_with?(data, <<3>>) and String.ends_with?(data, <<0>>) ->
-          {binary_slice(data, 1..-2//1), "sr1"}
-
-        true ->
-          {binary_slice(data, 1..-1//1), tz_prefixes[<<0, :binary.at(data, 0)>>]}
+    # 22 bytes are an address, 21 bytes a key hash. Only the length tells them apart:
+    # <<0, 1, _::binary-size(19)>> is a tz1 key hash whose hash starts with 1, not a tz2 address.
+    {hash, prefix} =
+      case decode_input(data, input_encoding) do
+        <<0, 0, hash::binary-size(20)>> -> {hash, "tz1"}
+        <<0, 1, hash::binary-size(20)>> -> {hash, "tz2"}
+        <<0, 2, hash::binary-size(20)>> -> {hash, "tz3"}
+        <<0, 3, hash::binary-size(20)>> -> {hash, "tz4"}
+        <<1, hash::binary-size(20), 0>> -> {hash, "KT1"}
+        <<2, hash::binary-size(20), 0>> -> {hash, "txr1"}
+        <<3, hash::binary-size(20), 0>> -> {hash, "sr1"}
+        <<0, hash::binary-size(20)>> -> {hash, "tz1"}
+        <<1, hash::binary-size(20)>> -> {hash, "tz2"}
+        <<2, hash::binary-size(20)>> -> {hash, "tz3"}
+        <<3, hash::binary-size(20)>> -> {hash, "tz4"}
+        _ -> raise "Invalid encoding, prefix or length mismatch."
       end
 
-    encode_with_prefix(data, prefix)
+    encode_with_prefix(hash, prefix)
   end
 
   @spec forge_contract(binary(), io_encoding()) :: binary()

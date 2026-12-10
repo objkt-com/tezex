@@ -4,6 +4,7 @@
 
 - [rpc]: `forge_and_sign_operation/2` tags a tz4 signature with `ff 03`, as the protocol requires
 - [fee]: count the 2-byte tag of a tz4 signature
+- [forge]: `unforge_address/2` tells a key hash from an address by its length
 
 ## v6.0.0
 
