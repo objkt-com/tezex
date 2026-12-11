@@ -1,6 +1,6 @@
 # Changelog for Tezex
 
-## Unreleased
+## v7.0.0
 
 - [rpc]: `forge_and_sign_operation/2` tags a tz4 signature with `ff 03`, as the protocol requires
 - [fee]: count the 2-byte tag of a tz4 signature
